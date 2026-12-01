@@ -287,7 +287,7 @@ check(f"패키지 import (from {pkg}.grid_dli_service ...)", p.returncode == 0 a
 print("\n[9] 10분 단위 PPFD 출력 (프론트 요청: timeseries / cells)")
 import json as _json
 
-from d_light import K_PPFD
+from d_light import K_PPFD, WINDOW_TRANSMITTANCE
 
 base = {"date": DATE, "room": room_payload(rect, X_AZ), "grid": backend_grid(rect),
         "windows": [{"window_id": 1, "wall_index": 2, **window, "sky": scan}]}
@@ -312,9 +312,23 @@ check("모든 칸: Σ(10분 PPFD x 600초)/1e6 == 그 칸 DLI (반올림 오차 
 lit = [(k, r, c) for k in range(nt) for r in range(nr) for c in range(nc) if (ts["direct_ppfd"][k][r][c] or 0) > 0]
 k, r, c = lit[len(lit) // 2]
 row_t = solar.iloc[k]
-expect_direct = round(row_t["dni"] * math.sin(math.radians(row_t["elevation_deg"])) * K_PPFD, 1)
-check("직사 PPFD = DNI x sin(고도) x 2.04 (해가 드는 칸·시점)", ts["direct_ppfd"][k][r][c] == expect_direct,
+expect_direct = round(row_t["dni"] * math.sin(math.radians(row_t["elevation_deg"])) * K_PPFD * WINDOW_TRANSMITTANCE, 1)
+check("직사 PPFD = τ x DNI x sin(고도) x 2.04 (해가 드는 칸·시점)", ts["direct_ppfd"][k][r][c] == expect_direct,
       f"{ts['times'][k]} 칸({r},{c}) = {ts['direct_ppfd'][k][r][c]}, 계산 {expect_direct}")
+no_glass = compute_room_dli(dict(base, window_transmittance=1.0))
+ratio_ok = all(
+    abs(plain[key][r][c] - round(no_glass[key][r][c] * WINDOW_TRANSMITTANCE, 2)) <= 0.011
+    for key in ("direct_dli", "diffuse_dli")
+    for r in range(nr) for c in range(nc) if plain[key][r][c] is not None
+)
+check(f"창문 투과율: 기본값({WINDOW_TRANSMITTANCE}) 결과 == 투과율 1.0 결과 x {WINDOW_TRANSMITTANCE} (모든 칸, 반올림 오차 이내)", ratio_ok)
+bad = []
+for value in (0, -0.1, 1.5, "0.4", True):
+    try:
+        compute_room_dli(dict(base, window_transmittance=value))
+    except ValueError:
+        bad.append(value)
+check("창문 투과율이 (0, 1] 밖이거나 숫자가 아니면 ValueError", len(bad) == 5, f"거부된 값 {bad}")
 pick = compute_room_dli(dict(base, timeseries=True, cells=[[24, 10], [0, 0], [99, 99]]))
 got = {(s["row"], s["col"]) for s in pick.get("cell_series", [])}
 check("cells 지정하면 그 칸만 cell_series로", got == {(24, 10), (0, 0)} and "direct_ppfd" not in pick, f"{sorted(got)}")
