@@ -22,6 +22,15 @@ def seed_species(db):
         identities = {scientific_key(name) for name in
                       [plant['scientific_name'], *plant['scientific_synonyms']]}
         if existing.intersection(identities):
+            old_fern_ranges = {'asplenium': (3, 8), 'boston_fern': (6, 10)}
+            old_range = old_fern_ranges.get(plant['light_profile'])
+            if old_range:
+                for row in rows:
+                    if (scientific_key(row.scientific_name or '') in identities
+                            and (row.min_dli, row.max_dli) == old_range):
+                        row.min_dli = entry['min_dli']
+                        row.max_dli = entry['max_dli']
+                        row.source_note = entry['source_note']
             # Upgrade only the untouched 12-17 default; retain operator edits and IDs.
             if plant['light_profile'] == 'red_leaf_lettuce':
                 for row in rows:

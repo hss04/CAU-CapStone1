@@ -464,16 +464,16 @@
   {
     "name": "보스턴고사리",
     "scientific_name": "Nephrolepis exaltata",
-    "min_dli": 6.0,
-    "max_dli": 10.0,
-    "source_note": "ESTIMATED: Medium Light category; plant assignment inferred. https://yardandgarden.extension.iastate.edu/how-to/growing-indoor-plants-under-supplemental-lights/important-considerations-providing-supplemental-light-indoor-plants; botany: https://plants.ces.ncsu.edu/plants/nephrolepis-exaltata/; checked 2026-11-02. Starting range; species optimum unverified."
+    "min_dli": 3,
+    "max_dli": 6,
+    "source_note": "ESTIMATED: Project demo range; species optimum unverified."
   },
   {
     "name": "아스플레니움",
     "scientific_name": "Asplenium nidus",
-    "min_dli": 3.0,
-    "max_dli": 8.0,
-    "source_note": "PROVISIONAL REFERENCE_GENUS: Ferns / Asplenium. https://growlightmeter.com/light-requirements-for-plants/; botany: https://plants.ces.ncsu.edu/plants/asplenium-nidus/; checked 2026-11-02. Starting range; species optimum unverified."
+    "min_dli": 2,
+    "max_dli": 5,
+    "source_note": "ESTIMATED: Project demo range; species optimum unverified."
   },
   {
     "name": "아디안텀",
