@@ -161,8 +161,8 @@ Lux나 직사광 시간만으로 DLI를 임의 환산하지 않았습니다. 속
 | 64 | 하트호야 | Hoya kerrii | 관엽 | 4~12 | 속 범위 적용 | [확인](https://plants.ces.ncsu.edu/plants/hoya-kerrii/) |
 | 65 | 디시디아 | Dischidia nummularia | 관엽 | 6~10 | 분류 추정 | [확인](https://www.nparks.gov.sg/florafaunaweb/flora/1/3/1385) |
 | 66 | 아스파라거스 | Asparagus setaceus | 관엽 | 6~10 | 분류 추정 | [확인](https://plants.ces.ncsu.edu/plants/asparagus-setaceus/) |
-| 67 | 보스턴고사리 | Nephrolepis exaltata | 고사리 | 6~10 | 분류 추정 | [확인](https://plants.ces.ncsu.edu/plants/nephrolepis-exaltata/) |
-| 68 | 아스플레니움 | Asplenium nidus | 고사리 | 3~8 | 속 범위 적용 | [확인](https://plants.ces.ncsu.edu/plants/asplenium-nidus/) |
+| 67 | 보스턴고사리 | Nephrolepis exaltata | 고사리 | 3~6 | 프로젝트 시연 기준 | [확인](https://plants.ces.ncsu.edu/plants/nephrolepis-exaltata/) |
+| 68 | 아스플레니움 | Asplenium nidus | 고사리 | 2~5 | 프로젝트 시연 기준 | [확인](https://plants.ces.ncsu.edu/plants/asplenium-nidus/) |
 | 69 | 아디안텀 | Adiantum raddianum | 고사리 | 4~6 | 그룹 범위 적용 | [확인](https://plants.ces.ncsu.edu/plants/adiantum-raddianum/) |
 | 70 | 박쥐란 | Platycerium bifurcatum | 고사리 | 6~10 | 분류 추정 | [확인](https://plants.ces.ncsu.edu/plants/platycerium-bifurcatum/) |
 | 71 | 틸란드시아 이오난사 | Tillandsia ionantha | 브로멜리아 | 4~14 | 그룹 범위 적용 | [확인](https://plants.ces.ncsu.edu/plants/tillandsia-ionantha/) |

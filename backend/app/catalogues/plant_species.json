@@ -139,11 +139,11 @@
       "source_url": "https://growlightmeter.com/light-requirements-for-plants/"
     },
     "asplenium": {
-      "min_dli": 3,
-      "max_dli": 8,
-      "basis": "REFERENCE_GENUS",
-      "source_entry": "Ferns / Asplenium",
-      "source_url": "https://growlightmeter.com/light-requirements-for-plants/"
+      "min_dli": 2,
+      "max_dli": 5,
+      "basis": "ESTIMATED",
+      "source_entry": "Project demo range",
+      "source_url": null
     },
     "aloe": {
       "min_dli": 4,
@@ -320,6 +320,13 @@
       "source_entry": "Project-configured red leaf lettuce range 8-12 mol/m2/day; Cornell handbook is background, not validation of this range",
       "source_url": "https://cea.cals.cornell.edu/files/2019/06/Cornell-CEA-Lettuce-Handbook-.pdf",
       "checked_at": "2026-11-18"
+    },
+    "boston_fern": {
+      "min_dli": 3,
+      "max_dli": 6,
+      "basis": "ESTIMATED",
+      "source_entry": "Project demo range",
+      "source_url": null
     }
   },
   "plants": [
@@ -1176,14 +1183,15 @@
     {
       "name": "보스턴고사리",
       "scientific_name": "Nephrolepis exaltata",
-      "light_profile": "estimated_medium",
+      "light_profile": "boston_fern",
       "category": "FERN",
       "aliases": [
         "보스톤고사리",
         "Boston fern"
       ],
       "scientific_synonyms": [],
-      "botanical_source": "https://plants.ces.ncsu.edu/plants/nephrolepis-exaltata/"
+      "botanical_source": "https://plants.ces.ncsu.edu/plants/nephrolepis-exaltata/",
+      "legacy_source_note": "ESTIMATED: Project demo range; species optimum unverified."
     },
     {
       "name": "아스플레니움",
@@ -1195,7 +1203,8 @@
         "Bird nest fern"
       ],
       "scientific_synonyms": [],
-      "botanical_source": "https://plants.ces.ncsu.edu/plants/asplenium-nidus/"
+      "botanical_source": "https://plants.ces.ncsu.edu/plants/asplenium-nidus/",
+      "legacy_source_note": "ESTIMATED: Project demo range; species optimum unverified."
     },
     {
       "name": "아디안텀",
