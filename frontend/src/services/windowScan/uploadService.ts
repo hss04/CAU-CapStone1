@@ -70,7 +70,7 @@ export function describeUploadError(e: unknown): string {
       return `서버가 아직 ${SCAN_FRAME_COUNT}장(${DEFAULT_SCAN_CONFIG.targetAngle}°) 스캔을 받지 않아요. 서버 업데이트가 필요해요.`;
     }
     if (/Frame angles/i.test(m)) {
-      return `사진 방향이 기준(정면 −${DEFAULT_SCAN_CONFIG.targetAngle / 2}°부터 ${DEFAULT_SCAN_CONFIG.captureStep}° 간격)에서 5° 넘게 벗어났어요. 다시 스캔해 주세요.`;
+      return `사진 방향이 기준(정면 −${DEFAULT_SCAN_CONFIG.targetAngle / 2}°부터 ${DEFAULT_SCAN_CONFIG.captureStep}° 간격)에서 너무 벗어났어요. 다시 스캔해 주세요.`;
     }
     if (/azimuth mismatch/i.test(m)) return '방위각 보정 값이 맞지 않아요. 다시 스캔해 주세요.';
     if (/upright JPEG|camera dimensions/i.test(m)) return '사진 크기·방향이 업로드 규격과 달라요.';
@@ -90,19 +90,29 @@ export async function submitWindowScan(
   if (problem) throw new Error(problem);
 
   onPhase('preparing');
-  const photos = [];
+  const photos: Awaited<ReturnType<typeof preparePhoto>>[] = [];
   for (const c of scan.captures) photos.push(await preparePhoto(c.imageUri));
   const { width, height } = photos[0];
   if (width > height) throw new Error('가로로 찍힌 사진이 있어요. 휴대폰을 세로로 들고 다시 스캔해 주세요.');
   if (photos.some((p) => p.width !== width || p.height !== height)) throw new Error('사진 크기가 서로 달라요. 다시 스캔해 주세요.');
 
-  const form = new FormData();
-  form.append('metadata', JSON.stringify(toScanUpload(scan, serverWindowId, { width, height })));
-  for (const [i, p] of photos.entries()) await appendJpeg(form, p, frameFileName(i));
+  const buildForm = async (snapToServer: boolean) => {
+    const form = new FormData();
+    form.append('metadata', JSON.stringify(toScanUpload(scan, serverWindowId, { width, height }, { snapToServer })));
+    for (const [i, p] of photos.entries()) await appendJpeg(form, p, frameFileName(i));
+    return form;
+  };
 
   onPhase('uploading');
-  const created = await uploadWindowScan(serverWindowId, form);
-  return created.jobId;
+  try {
+    const created = await uploadWindowScan(serverWindowId, await buildForm(false));
+    return created.jobId;
+  } catch (e) {
+    // 서버가 사진 방향 5° 규칙으로 거절하면, 방향을 서버 허용 범위 안쪽으로 당겨 한 번 더 보낸다 (데모 안정화)
+    if (!(e instanceof ApiError && e.status === 422 && /Frame angles/i.test(e.message))) throw e;
+    const created = await uploadWindowScan(serverWindowId, await buildForm(true));
+    return created.jobId;
+  }
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));

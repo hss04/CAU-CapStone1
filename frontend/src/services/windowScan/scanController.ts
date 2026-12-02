@@ -1,7 +1,7 @@
 import type { ScanCamera, ScanCapture, WindowFacing, WindowScan, WindowScanDebug } from '@/types';
 
 import { DEFAULT_DECLINATION, magneticToTrue } from '../orientation/declination';
-import { circularStats, normalizeDeg } from '../orientation/headingMath';
+import { circularStats, normalizeDeg, signedDelta } from '../orientation/headingMath';
 import type { HeadingSample, HeadingSource } from '../orientation/headingSource';
 import { estimateFov } from './cameraFov';
 import { DEFAULT_SCAN_CONFIG, isPitchOff, ScanTracker, type ScanTrackerConfig, type ScanTrackerSnapshot, type ScanWarning } from './scanTracker';
@@ -89,7 +89,7 @@ const FIELD_MAX = 75;
 const FACING_WINDOW_MS = 600;
 const FACING_MIN_SAMPLES = 8;
 /** 기록 구간 방위각의 원형 표준편차가 이보다 크면 휴대폰이 흔들린 것으로 보고 다시 기록하게 한다 */
-const FACING_MAX_SPREAD_DEG = 5;
+const FACING_MAX_SPREAD_DEG = 8;
 
 export class WindowScanController {
   private readonly tracker: ScanTracker;
@@ -164,15 +164,21 @@ export class WindowScanController {
 
   startScan() {
     const s = this.state.sample;
-    if (!s || this.state.phase !== 'ready' || !this.state.facing) return;
-    this.tracker.start(s.azimuth, s.timestamp);
+    const facing = this.state.facing;
+    if (!s || this.state.phase !== 'ready' || !facing) return;
+    // 촬영 지점을 '창문 정면 − 범위/2 + 15°·n'(서버 기준)에 맞추려고, 시작 지점이 기준선에서 얼마나 떨어졌는지 넘긴다 (둘 다 자북)
+    // 방향 시뮬레이션(개발용)은 계속 돌고 있어 시작 위치를 맞출 수 없으므로 시작 지점을 기준선으로 본다
+    const startLine = facing.magneticAzimuth - this.config.targetAngle / 2;
+    const startOffset = this.opts.source.kind === 'sensors' ? signedDelta(startLine, s.azimuth) : 0;
+    this.tracker.start(s.azimuth, s.timestamp, startOffset);
     this.startedAt = Date.now();
     this.pending = [];
     this.failed = 0;
     this.completion = null;
     this.warnings = { reverse: 0, tooFast: 0, tilt: 0, interference: 0 };
     this.set({ phase: 'scanning', tracker: this.tracker.snapshot(), marks: [], captureCount: 0, hint: null });
-    this.capture(); // 시작 지점(0°) 촬영
+    // 기준선에 있거나 지나서 시작했으면 바로 첫 장, 기준선 왼쪽이면 기준선에 닿을 때 찍는다
+    if (this.tracker.shouldCapture()) this.capture();
   }
 
   dispose() {

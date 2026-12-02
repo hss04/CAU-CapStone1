@@ -13,6 +13,7 @@
       "supportsTablet": false
     },
     "android": {
+      "package": "com.cau.lumap",
       "adaptiveIcon": {
         "backgroundColor": "#EEF3E8",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
@@ -56,6 +57,12 @@
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
-    }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "b6e80cb9-03f9-4a4c-99b4-fdc7f70ffdaa"
+      }
+    },
+    "owner": "syoon04"
   }
 }

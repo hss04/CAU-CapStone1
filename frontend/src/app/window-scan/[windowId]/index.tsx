@@ -48,10 +48,13 @@ const START_OFFSET_DEG = -DEFAULT_SCAN_CONFIG.targetAngle / 2;
 /** 화면 문구용 스캔 범위 (°) */
 const SCAN_RANGE_DEG = DEFAULT_SCAN_CONFIG.targetAngle;
 /**
- * 시작 위치 허용 오차 (°). 서버는 사진마다 '정면 − 범위/2 + 15°·n'에서 5° 이내를 요구하는데,
- * 촬영 시점이 15° 지점을 조금 지나서 잡히므로 시작은 더 좁게 맞춘다.
+ * 시작 위치 허용 범위 (°, 시작선 기준 왼쪽 −·오른쪽 +). 데모 안정화(11/25 멘토링)로 예전 ±3°보다 넓게 잡는다.
+ * 촬영 지점은 시작 위치와 상관없이 '정면 − 범위/2 + 15°·n'에 맞춰 찍으므로(ScanTracker),
+ * 시작선보다 왼쪽에서 시작하면 시작선에 닿을 때 첫 장을 찍는다 → 왼쪽은 넉넉하게.
+ * 오른쪽에서 시작하면 첫 장이 그만큼 어긋나고 다음 지점이 금방 와서 촬영이 밀리므로(빠르게 돌리면 8장) 좁게.
  */
-const START_TOLERANCE_DEG = 3;
+const START_EARLY_DEG = 30;
+const START_LATE_DEG = 4;
 
 /**
  * 창밖 스캔 (카메라, 범위는 DEFAULT_SCAN_CONFIG.targetAngle)
@@ -197,7 +200,7 @@ export default function WindowScanScreen() {
   const fromFacing = facing && sample ? signedDelta(facing.azimuth, trueAz(sample.azimuth)) : null;
   // 실제 센서일 때만 시작 위치를 맞춰야 시작할 수 있다 (시뮬레이션은 개발용)
   const startOff = fromFacing === null ? null : fromFacing - START_OFFSET_DEG;
-  const startAligned = sourceKind !== 'sensors' || (startOff !== null && Math.abs(startOff) <= START_TOLERANCE_DEG);
+  const startAligned = sourceKind !== 'sensors' || (startOff !== null && startOff >= -START_EARLY_DEG && startOff <= START_LATE_DEG);
   const canStart = scan.phase === 'ready' && cameraReady && startAligned;
 
   return (
@@ -347,7 +350,7 @@ export default function WindowScanScreen() {
                 align="center">
                 {startAligned
                   ? `시작 위치에 맞았어요 (정면 기준 ${formatSignedDeg(fromFacing)})`
-                  : `지금 정면 기준 ${formatSignedDeg(fromFacing)} / 시작 위치 ${formatSignedDeg(START_OFFSET_DEG)} ±${START_TOLERANCE_DEG}°`}
+                  : `지금 정면 기준 ${formatSignedDeg(fromFacing)} / 시작 위치 ${formatSignedDeg(START_OFFSET_DEG - START_EARLY_DEG)}~${formatSignedDeg(START_OFFSET_DEG + START_LATE_DEG)}`}
               </AppText>
             ) : null}
             <PrimaryButton

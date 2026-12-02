@@ -45,3 +45,6 @@ example
 # Claude / AI agent instructions (local only)
 /AGENTS.md
 /CLAUDE.md
+
+# EAS local signing credentials (keystore itself is covered by *.jks)
+credentials.json

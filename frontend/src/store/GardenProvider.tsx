@@ -6,6 +6,7 @@ import { createMockUser } from '@/data/mockUser';
 import { ApiError } from '@/services/api/client';
 import * as api from '@/services/api/endpoints';
 import { linkSpecies, plantsFromServer, type SpeciesLinks } from '@/services/api/plantSync';
+import { loadRoomChoice, saveRoomChoice } from '@/services/api/roomChoice';
 import { cellToReal, roomFromServer } from '@/services/api/roomSync';
 import { analyzePlacement } from '@/services/placement/placementEngine';
 import { describeServerError } from '@/services/lightForecast';
@@ -352,6 +353,8 @@ interface GardenActions {
   deletePlant: (plantId: string) => Promise<void>;
   /** 서버에서 식물·식물 종·방을 다시 받아온다 (로그인 상태에서만) */
   reloadFromServer: () => Promise<void>;
+  /** '서버에서 방 불러오기'에서 고른 서버 방으로 바꾼다. 고른 방은 앱을 다시 켜도 유지된다 */
+  loadServerRoom: (roomId: number, isLatest: boolean) => Promise<void>;
   /** 로그인 상태이고 서버 방이면 서버 위치도 바꾼다 */
   /** 사용자가 고른 칸으로 식물을 옮긴다 (공간 화면 드래그·탭). 서버 식물이면 서버 위치도 바꾼다 */
   movePlant: (plantId: string, position: GridPosition) => Promise<void>;
@@ -526,12 +529,14 @@ export function GardenProvider({ children }: { children: ReactNode }) {
         const links = linkSpecies(species);
         const { plants, today } = stateRef.current;
 
-        // 서버에 측정한 방이 있으면 가장 최근 방을 쓰고, 없으면 데모 방을 그대로 둔다
+        // 서버에 측정한 방이 있으면 '방 불러오기'에서 고른 방(없으면 가장 최근 방)을 쓰고, 없으면 데모 방을 그대로 둔다
         let room: Room = MOCK_ROOM;
         const latest = rooms.reduce<(typeof rooms)[number] | null>((a, b) => (!a || b.id > a.id ? b : a), null);
-        if (latest) {
-          const [windows, grid] = await Promise.all([api.fetchWindows(latest.id), api.fetchGrid(latest.id)]);
-          room = roomFromServer(latest, windows, grid);
+        const chosenId = await loadRoomChoice();
+        const target = rooms.find((r) => r.id === chosenId) ?? latest;
+        if (target) {
+          const [windows, grid] = await Promise.all([api.fetchWindows(target.id), api.fetchGrid(target.id)]);
+          room = roomFromServer(target, windows, grid);
           // DLI 계산 API가 생기기 전까지는 같은 형식의 예시 지도
           dliMap = buildMockDliMap(room, grid, today);
         }
@@ -604,6 +609,11 @@ export function GardenProvider({ children }: { children: ReactNode }) {
         dispatch({ type: 'removePlant', plantId });
       },
       reloadFromServer,
+      loadServerRoom: async (roomId, isLatest) => {
+        // 가장 최근 방을 고르면 선택을 지워, 이후에도 새로 보낸 방을 따라가게 한다
+        await saveRoomChoice(isLatest ? null : roomId);
+        await reloadFromServer();
+      },
       movePlant: async (plantId, position) => {
         const { plants, room, serverSpecies } = stateRef.current;
         const plant = plants.find((p) => p.id === plantId);
@@ -693,7 +703,8 @@ export function GardenProvider({ children }: { children: ReactNode }) {
           await api.deleteRoom(created.id).catch(() => undefined);
           throw e;
         }
-        // 가장 최근 방을 쓰므로 새 방으로 바뀐다
+        // 새 방이 가장 최근 방이므로 고른 방을 지우고 새 방으로 바꾼다
+        await saveRoomChoice(null);
         await reloadFromServer();
       },
       toggleBlockedCell: (pos) => {

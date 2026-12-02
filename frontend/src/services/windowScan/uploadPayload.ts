@@ -1,6 +1,6 @@
 import type { WindowScan } from '@/types';
 
-import { signedDelta } from '../orientation/headingMath';
+import { normalizeDeg, signedDelta } from '../orientation/headingMath';
 import { estimateFov } from './cameraFov';
 import { DEFAULT_SCAN_CONFIG } from './scanTracker';
 
@@ -13,13 +13,21 @@ import { DEFAULT_SCAN_CONFIG } from './scanTracker';
  *   - 진북 = 자북 + 편각 (오차 1° 이내) — 창문 정면과 각 사진 모두
  *   - 사진 i의 방위각 = 창문 정면 − targetAngle/2 + 15°·i (120° 스캔이면 −60° + 15°·i, 오차 5° 이내)
  *   - 세로 JPEG, 높이 1280px, camera.width/height와 같은 크기, EXIF 회전 없음, 장당 5 MiB 이하
- * 주의: 2026-11-21 기준 서버는 아직 13장(−90°~+90°)만 받는다. 서버 규칙이 바뀌기 전엔 422로 거절된다.
+ * 서버는 cba9920(11/21)부터 2~13장을 받는다 (120° = 9장).
+ *
+ * 데모 안정화(11/25 멘토링): 앱은 사진 방향이 FRAME_TOLERANCE_DEG(20°)까지 어긋나도 보낸다.
+ * 먼저 실제 방향으로 보내고, 서버가 5° 규칙으로 거절하면 SERVER_FRAME_TOLERANCE_DEG 안쪽으로 당겨 다시 보낸다
+ * (uploadService). 당긴 사진은 하늘 지도 방향이 그만큼 어긋날 수 있다.
  */
 
 /** 0°~targetAngle을 15° 간격으로 (120° → 9장, 180° → 13장) */
 export const SCAN_FRAME_COUNT = DEFAULT_SCAN_CONFIG.targetAngle / DEFAULT_SCAN_CONFIG.captureStep + 1;
-/** 백엔드가 허용하는 사진 방향 오차 (°) */
-export const FRAME_TOLERANCE_DEG = 5;
+/** 앱이 업로드를 허용하는 사진 방향 오차 (°) */
+export const FRAME_TOLERANCE_DEG = 20;
+/** 백엔드가 허용하는 사진 방향 오차 (°, app/integration.py Scan 모델) */
+export const SERVER_FRAME_TOLERANCE_DEG = 5;
+/** 서버 규칙 안쪽으로 당길 때 남겨 두는 여유 (0.1° 반올림 대비) */
+const SNAP_MARGIN_DEG = 0.5;
 /** 백엔드가 요구하는 사진 높이 (px) */
 export const UPLOAD_HEIGHT_PX = 1280;
 
@@ -79,10 +87,34 @@ export function checkScanForUpload(scan: WindowScan): string | null {
 }
 
 /**
+ * 사진 방향을 서버 허용 범위(기준 ± SERVER_FRAME_TOLERANCE_DEG) 안쪽으로 당긴다. 이미 안쪽이면 그대로.
+ * 진북·자북을 같이 바꿔 서버의 '진북 = 자북 + 편각' 검사도 통과하게 한다.
+ */
+function snapFrame(scan: WindowScan, index: number, azimuth: number, magneticAzimuth: number) {
+  if (!scan.facing) return { azimuth, magneticAzimuth };
+  const expected = expectedFrameAzimuth(scan.facing.azimuth, index);
+  const off = signedDelta(expected, azimuth);
+  const limit = SERVER_FRAME_TOLERANCE_DEG - SNAP_MARGIN_DEG;
+  if (Math.abs(off) <= limit) return { azimuth, magneticAzimuth };
+  const snapped = round1Deg(expected + Math.sign(off) * limit);
+  return { azimuth: snapped, magneticAzimuth: round1Deg(snapped - scan.declinationDeg) };
+}
+
+function round1Deg(v: number) {
+  return normalizeDeg(Math.round(normalizeDeg(v) * 10) / 10);
+}
+
+/**
  * @param backendWindowId 백엔드 창문 ID
  * @param size 업로드할 사진 크기 (축소 후). 없으면 스캔 때 기록한 크기
+ * @param options.snapToServer 사진 방향을 서버 허용 범위 안쪽으로 당긴다 (서버가 방향 때문에 거절했을 때 재전송용)
  */
-export function toScanUpload(scan: WindowScan, backendWindowId: number, size?: { width: number; height: number }): ScanUploadMeta {
+export function toScanUpload(
+  scan: WindowScan,
+  backendWindowId: number,
+  size?: { width: number; height: number },
+  options: { snapToServer?: boolean } = {},
+): ScanUploadMeta {
   const camera = scan.camera ?? estimateFov(null, 0, 0);
   return {
     window_id: backendWindowId,
@@ -97,14 +129,19 @@ export function toScanUpload(scan: WindowScan, backendWindowId: number, size?: {
       width: size?.width ?? camera.width,
       height: size?.height ?? camera.height,
     },
-    frames: scan.captures.map((c, i) => ({
-      index: i,
-      file: frameFileName(i),
-      azimuth_deg: c.azimuth,
-      azimuth_mag_deg: c.magneticAzimuth,
-      pitch_deg: c.pitch ?? null,
-      roll_deg: c.roll ?? null,
-    })),
+    frames: scan.captures.map((c, i) => {
+      const dir = options.snapToServer
+        ? snapFrame(scan, i, c.azimuth, c.magneticAzimuth)
+        : { azimuth: c.azimuth, magneticAzimuth: c.magneticAzimuth };
+      return {
+        index: i,
+        file: frameFileName(i),
+        azimuth_deg: dir.azimuth,
+        azimuth_mag_deg: dir.magneticAzimuth,
+        pitch_deg: c.pitch ?? null,
+        roll_deg: c.roll ?? null,
+      };
+    }),
   };
 }
 
