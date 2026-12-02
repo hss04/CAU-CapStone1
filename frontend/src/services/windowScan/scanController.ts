@@ -88,6 +88,12 @@ const FIELD_MAX = 75;
 /** 정면 방위각은 버튼을 누르기 직전 이 시간 동안의 센서 값을 원형 평균한다 */
 const FACING_WINDOW_MS = 600;
 const FACING_MIN_SAMPLES = 8;
+/**
+ * 센서가 느리게 들어오는 기기에서는 600ms에 8개가 안 모인다
+ * (예: HIGH_SAMPLING_RATE_SENSORS 권한이 없는 Android 12+ 빌드는 expo-sensors가 SENSOR_DELAY_NORMAL ≈ 5Hz로 등록).
+ * 그때는 이 시간 안의 최근 FACING_MIN_SAMPLES개로 평균한다.
+ */
+const FACING_MAX_WINDOW_MS = 2000;
 /** 기록 구간 방위각의 원형 표준편차가 이보다 크면 휴대폰이 흔들린 것으로 보고 다시 기록하게 한다 */
 const FACING_MAX_SPREAD_DEG = 8;
 
@@ -141,7 +147,10 @@ export class WindowScanController {
   recordFacing(): FacingResult {
     if (this.state.phase !== 'ready') return 'notReady';
     const now = this.state.sample?.timestamp ?? Date.now();
-    const window = this.recent.filter((s) => now - s.timestamp <= FACING_WINDOW_MS);
+    let window = this.recent.filter((s) => now - s.timestamp <= FACING_WINDOW_MS);
+    if (window.length < FACING_MIN_SAMPLES) {
+      window = this.recent.filter((s) => now - s.timestamp <= FACING_MAX_WINDOW_MS).slice(-FACING_MIN_SAMPLES);
+    }
     if (window.length < FACING_MIN_SAMPLES) return 'notReady';
 
     const stats = circularStats(window.map((s) => s.azimuth));
@@ -197,7 +206,7 @@ export class WindowScanController {
 
     if (this.state.phase === 'waitingSensor' || this.state.phase === 'ready') {
       this.recent.push(sample);
-      this.recent = this.recent.filter((s) => sample.timestamp - s.timestamp <= FACING_WINDOW_MS * 2);
+      this.recent = this.recent.filter((s) => sample.timestamp - s.timestamp <= FACING_MAX_WINDOW_MS);
     }
     if (this.state.phase === 'waitingSensor') {
       this.set({ phase: 'ready', sample });

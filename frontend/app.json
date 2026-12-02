@@ -14,6 +14,7 @@
     },
     "android": {
       "package": "com.cau.lumap",
+      "permissions": ["android.permission.HIGH_SAMPLING_RATE_SENSORS"],
       "adaptiveIcon": {
         "backgroundColor": "#EEF3E8",
         "foregroundImage": "./assets/images/android-icon-foreground.png",

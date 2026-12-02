@@ -28,6 +28,10 @@ export interface HeadingSource {
   stop(): void;
 }
 
+/**
+ * 요청 간격. Android 12+에서는 app.json의 HIGH_SAMPLING_RATE_SENSORS 권한이 있어야 이 속도가 나온다
+ * (없으면 expo-sensors가 SENSOR_DELAY_NORMAL ≈ 5Hz로 등록해 이 값은 더 늦추는 데만 쓰인다).
+ */
 export const SENSOR_INTERVAL_MS = 40;
 
 /** 센서 smoothing 강도 (0~1, 클수록 반응이 빠르고 노이즈가 많음) */
