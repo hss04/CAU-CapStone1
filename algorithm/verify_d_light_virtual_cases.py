@@ -18,7 +18,8 @@ from c_sky import AZ_STEPS, EL_STEPS
 from d_light import (
     DT_SEC,
     K_PPFD,
-    WINDOW_TRANSMITTANCE,
+    WINDOW_TRANSMITTANCE_DIFFUSE,
+    WINDOW_TRANSMITTANCE_DIRECT,
     build_vwindow_cache,
     compute_light_result,
     ray_window_intersect,
@@ -146,9 +147,9 @@ def test_full_pipeline_virtual_cases() -> None:
 
         # 손 계산 (d_light.compute_light_result 내부 공식을 CLAUDE.md 9장 그대로 재현, 독립적으로 다시 작성)
         fdirect_expected = 1 if (sky_flag == 1 and reference_hit(p, az, el)) else 0
-        # 창문 투과율 τ(WINDOW_TRANSMITTANCE)는 직사·산란 둘 다에 곱함
-        i_direct = dni * math.sin(math.radians(el)) * fdirect_expected * WINDOW_TRANSMITTANCE
-        i_diffuse = dhi * vwin * WINDOW_TRANSMITTANCE
+        # 창문 보정 계수: 직사광 WINDOW_TRANSMITTANCE_DIRECT, 산란광 WINDOW_TRANSMITTANCE_DIFFUSE
+        i_direct = dni * math.sin(math.radians(el)) * fdirect_expected * WINDOW_TRANSMITTANCE_DIRECT
+        i_diffuse = dhi * vwin * WINDOW_TRANSMITTANCE_DIFFUSE
         expected_direct = round(i_direct * K_PPFD * DT_SEC / 1_000_000, 2)
         expected_diffuse = round(i_diffuse * K_PPFD * DT_SEC / 1_000_000, 2)
         expected_total = round(expected_direct + expected_diffuse, 2)
