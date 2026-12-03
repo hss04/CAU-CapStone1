@@ -19,7 +19,7 @@ import pandas as pd
 
 from a_grid import GridCell
 from b_solar import compute_solar_times
-from d_light import DT_SEC, K_PPFD, WINDOW_TRANSMITTANCE, build_vwindow_cache
+from d_light import DT_SEC, K_PPFD, WINDOW_TRANSMITTANCE_DIFFUSE, WINDOW_TRANSMITTANCE_DIRECT, build_vwindow_cache
 from grid_dli_service import compute_grid_dli
 from models import Room, RoomCorner, Window
 
@@ -83,9 +83,9 @@ def hand_calc_total_dli(solar_df: pd.DataFrame, sky_is_open: bool, vwin: float) 
     for _, t in solar_df.iterrows():
         az, el, dni, dhi = t["azimuth_deg"], t["elevation_deg"], t["dni"], t["dhi"]
         fdirect = 1 if (sky_is_open and reference_hit(TEST_CELL, az, el)) else 0
-        # 창문 투과율 τ(WINDOW_TRANSMITTANCE)는 직사·산란 둘 다에 곱함
-        i_direct = dni * math.sin(math.radians(el)) * fdirect * WINDOW_TRANSMITTANCE
-        i_diffuse = dhi * vwin * WINDOW_TRANSMITTANCE
+        # 창문 보정 계수: 직사광 WINDOW_TRANSMITTANCE_DIRECT, 산란광 WINDOW_TRANSMITTANCE_DIFFUSE
+        i_direct = dni * math.sin(math.radians(el)) * fdirect * WINDOW_TRANSMITTANCE_DIRECT
+        i_diffuse = dhi * vwin * WINDOW_TRANSMITTANCE_DIFFUSE
         acc_direct += i_direct * K_PPFD * DT_SEC
         acc_diffuse += i_diffuse * K_PPFD * DT_SEC
     direct_dli = round(acc_direct / 1_000_000, 2)

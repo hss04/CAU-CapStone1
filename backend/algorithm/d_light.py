@@ -4,7 +4,8 @@
 창문 여러 개 + 다각형 방 + 벽 가림: compute_light_multi() (백엔드 연동용, grid_dli_service.compute_room_dli가 씀)
   - 직사광: 창문 중 하나라도 [그 창문 SKY에서 해 위치가 하늘 + Ray가 창문 통과 + 다른 벽에 안 막힘]이면 1
   - 산란광: 창문별 Vwindow(벽에 막힌 샘플 Ray 제외)를 합산
-두 방식 모두 직사광·산란광에 창문 투과율 WINDOW_TRANSMITTANCE(τ, 기본 0.4 - 실측 보정값)를 곱한다.
+두 방식 모두 직사광에는 WINDOW_TRANSMITTANCE_DIRECT(기본 0.63), 산란광에는 WINDOW_TRANSMITTANCE_DIFFUSE(기본 0.75)
+창문 보정 계수(실측 보정값)를 곱한다.
 """
 
 import math
@@ -26,16 +27,20 @@ except ImportError:
 K_PPFD = 2.04  # μmol/J. 순수 변환계수 4.73 x 태양광 중 PAR 비율 약 43~45%
 DT_SEC = 600  # 10분 간격
 
-# 창문 투과율 τ: 창문(유리)을 지나 실내로 들어오는 빛의 비율. 직사광·산란광 둘 다 유리를 지나므로 둘 다에 곱한다.
-# 1차 설계에서는 범위 제외(τ=1)였지만, 2026-11-26~28 PAR 광량계 실측 검증에서 정함:
-#   - 11/26·11/27: 해가 실제로 든 순간에도 실측이 맑은 하늘 이론값의 최대 22~33% -> 모델이 직사광을 크게 과대평가
-#   - 11/28: 같은 방식(창틀 바닥에 수평)으로 유리 바깥쪽 vs 안쪽 비교 -> 단순 비율 0.32,
-#            바깥쪽 유리 반사광 보정 시 0.35~0.37, 맑은 하늘 기준 계산 시 0.42~0.50 -> τ = 0.4 (범위 0.35~0.5)
-#   - 12/01: 바깥·안쪽 10분씩 번갈아 재측정 -> 맑은 하늘 기준 0.37~0.43, τ = 0.4 재확인
-#   - 적용 효과: 측정 구간 광량 오차 11/26 +232% -> +33%, 11/27 +317% -> +67%,
-#                τ를 정할 때 안 쓴 12/01(맑음) +102% -> -19% (남은 오차는 주로 날씨 예보)
-# 집·창문마다 다르므로 compute_room_dli payload의 "window_transmittance"로 바꿀 수 있다.
-WINDOW_TRANSMITTANCE = 0.4
+# 창문 보정 계수(실효 투과율): 창밖 일사량 중 창문을 지나 실내 바닥에 닿는 비율. 직사광·산란광을 따로 둔다.
+# 1차 설계에서는 범위 제외(1.0)였고, PAR 광량계 실측으로 정함:
+#   - 11/26~12/01: 하나의 값 τ=0.4를 직사·산란 모두에 적용(유리 안/밖 비교 11/28·12/01 -> 0.35~0.50 / 0.37~0.43).
+#     그런데 산란광만 있는 시간은 τ=0.4로 실측보다 46~48% 낮게 나옴: 실측 ÷ 보정 전 예측 = 0.76(11/26), 0.74(12/01)
+#   - 12/03(맑음): 서버 방 데이터(오늘 새 스캔, 방향을 지도로 확인)로 식물 3곳을 실측
+#       해 드는 두 곳: 실측 약 400, τ=0.4 예측 249·251 -> 직사광에 필요한 계수 약 0.63
+#       해 안 드는 곳: 실측 약 40, τ=0.4 예측 22 -> 산란광에 필요한 계수 약 0.71 (앞의 0.74·0.76과 일치)
+#   - 직사 0.63 > 0.4인 이유: 0.4를 맞춘 평소 자리(창문 중심 50cm)는 한낮에 십자 창틀 세로대 그림자가 지는 자리였음.
+#     그림자 없는 자리 기준이 0.63. 맑은 날 예보 직사 일사량이 실제보다 약하게 잡히는 경향(맑은 하늘 대비 약 0.7)도
+#     이 계수에 함께 들어가 있음 -> 흐린 날은 과대 예측될 수 있음
+# 집·창문마다 다르므로 compute_room_dli payload의 "window_transmittance"(둘 다), "window_transmittance_direct",
+# "window_transmittance_diffuse"(각각)로 바꿀 수 있다.
+WINDOW_TRANSMITTANCE_DIRECT = 0.63
+WINDOW_TRANSMITTANCE_DIFFUSE = 0.75
 
 Vec3 = tuple[float, float, float]
 
@@ -146,7 +151,8 @@ def compute_light_result(
     vwindow_cache: list[list[float]],
     rows: int,
     cols: int,
-    transmittance: float = WINDOW_TRANSMITTANCE,
+    transmittance_direct: float = WINDOW_TRANSMITTANCE_DIRECT,
+    transmittance_diffuse: float = WINDOW_TRANSMITTANCE_DIFFUSE,
 ) -> dict:
     direct_dli = [[0.0] * cols for _ in range(rows)]
     diffuse_dli = [[0.0] * cols for _ in range(rows)]
@@ -174,10 +180,10 @@ def compute_light_result(
 
                 # DNI는 "태양 광선에 수직인 면" 기준 세기라서, 격자 셀이 놓인 수평면(y=0) 기준으로
                 # 바꾸려면 sin(고도각)을 곱해야 함 (고도각이 낮을수록, 즉 해가 비스듬할수록 수평면에
-                # 닿는 실질 에너지가 줄어듦 - 람베르트 코사인 법칙). 창문 유리를 지나며 transmittance만큼 남음
-                i_direct = dni * math.sin(math.radians(el)) * fdirect * transmittance
-                # 산란광은 방향성이 없다고 가정 -> DHI에 "하늘 중 창문이 차지하는 비중(vwin)"과 투과율을 곱함
-                i_diffuse = dhi * vwin * transmittance
+                # 닿는 실질 에너지가 줄어듦 - 람베르트 코사인 법칙). 창문을 지나며 직사광 보정 계수만큼 남음
+                i_direct = dni * math.sin(math.radians(el)) * fdirect * transmittance_direct
+                # 산란광은 방향성이 없다고 가정 -> DHI에 "하늘 중 창문이 차지하는 비중(vwin)"과 산란광 보정 계수를 곱함
+                i_diffuse = dhi * vwin * transmittance_diffuse
 
                 # W/m^2(=J/s/m^2) -> PPFD(μmol/s/m^2)로 K_PPFD를 곱하고, DT_SEC(600초)를 곱해서
                 # 이 10분 구간 동안 쌓인 광량(μmol/m^2)을 누적
@@ -258,7 +264,8 @@ def compute_light_multi(
     sources: list[WindowSource],
     walls: list[Wall],
     solar_df: pd.DataFrame,
-    transmittance: float = WINDOW_TRANSMITTANCE,
+    transmittance_direct: float = WINDOW_TRANSMITTANCE_DIRECT,
+    transmittance_diffuse: float = WINDOW_TRANSMITTANCE_DIFFUSE,
 ) -> tuple[list[list[float | None]], list[list[float | None]]]:
     """격자별 (direct_dli, diffuse_dli). cells[r][c]가 None(방 밖)인 칸은 결과도 None.
 
@@ -266,10 +273,10 @@ def compute_light_multi(
             (창문 두 개를 동시에 통과하는 광선은 없으므로 "하나라도"로 충분, 중복 합산 방지)
     산란광: 창문별 Vwindow 합 x DHI. Vwindow는 시간과 무관하므로 칸마다 1번만 계산하고,
             DHI 쪽은 하루 합계(Σ DHI x K_PPFD x DT_SEC)를 미리 구해 곱한다.
-    직사광·산란광 모두 창문 투과율(transmittance, 기본 WINDOW_TRANSMITTANCE)을 곱한다.
+    직사광에는 transmittance_direct, 산란광에는 transmittance_diffuse(창문 보정 계수)를 곱한다.
     """
     direct_dli, diffuse_dli, _ = _light_core(
-        cells, x_axis_azimuth_deg, sources, walls, solar_df, None, transmittance
+        cells, x_axis_azimuth_deg, sources, walls, solar_df, None, transmittance_direct, transmittance_diffuse
     )
     return direct_dli, diffuse_dli
 
@@ -281,7 +288,8 @@ def compute_light_multi_with_series(
     walls: list[Wall],
     solar_df: pd.DataFrame,
     series_cells: str | set[tuple[int, int]] = "all",
-    transmittance: float = WINDOW_TRANSMITTANCE,
+    transmittance_direct: float = WINDOW_TRANSMITTANCE_DIRECT,
+    transmittance_diffuse: float = WINDOW_TRANSMITTANCE_DIFFUSE,
 ) -> tuple[list[list[float | None]], list[list[float | None]], dict]:
     """compute_light_multi + 시점별(10분) PPFD.
 
@@ -289,26 +297,28 @@ def compute_light_multi_with_series(
                   DLI(하루 합계)는 항상 방 안 전체 칸을 계산한다.
     세 번째 반환값: {"direct_ppfd": [t][row][col], "diffuse_ppfd": [t][row][col]}  (μmol/m^2/s, 소수 1자리)
                     t는 solar_df의 행 순서(해 떠 있는 10분 구간). 방 밖 칸, 지정 안 한 칸은 None.
-                    direct_ppfd = τ x DNI x sin(고도) x K_PPFD x fdirect,  diffuse_ppfd = τ x DHI x K_PPFD x Vwindow
-                    (τ = transmittance, 창문 투과율)
+                    direct_ppfd = τd x DNI x sin(고도) x K_PPFD x fdirect,  diffuse_ppfd = τs x DHI x K_PPFD x Vwindow
+                    (τd = transmittance_direct, τs = transmittance_diffuse, 창문 보정 계수)
                     Σ(ppfd x DT_SEC) / 1e6 = 그 칸의 DLI (반올림 오차 범위)
     """
-    return _light_core(cells, x_axis_azimuth_deg, sources, walls, solar_df, series_cells, transmittance)
+    return _light_core(cells, x_axis_azimuth_deg, sources, walls, solar_df, series_cells,
+                       transmittance_direct, transmittance_diffuse)
 
 
-def _light_core(cells, x_axis_azimuth_deg, sources, walls, solar_df, series_cells, transmittance=WINDOW_TRANSMITTANCE):
+def _light_core(cells, x_axis_azimuth_deg, sources, walls, solar_df, series_cells,
+                transmittance_direct=WINDOW_TRANSMITTANCE_DIRECT, transmittance_diffuse=WINDOW_TRANSMITTANCE_DIFFUSE):
     # 시점별로 칸과 무관한 값(태양 방향, 창문별 SKY 여부, 직사/산란 PPFD 세기)을 먼저 계산.
-    # 창문 투과율은 칸과 무관하므로 여기서 한 번에 곱한다.
+    # 창문 보정 계수는 칸과 무관하므로 여기서 한 번에 곱한다.
     steps = []
     for _, t in solar_df.iterrows():
         az, el = t["azimuth_deg"], t["elevation_deg"]
         open_sources = [s for s in sources if lookup_sky(s.resolved_sky, az, el) == 1]
-        # μmol/m^2/s (fdirect=1일 때, 수평면, 유리 통과 후)
-        direct_ppfd = t["dni"] * math.sin(math.radians(el)) * K_PPFD * transmittance
-        diffuse_ppfd = t["dhi"] * K_PPFD * transmittance  # μmol/m^2/s (vwin=1일 때, 유리 통과 후)
+        # μmol/m^2/s (fdirect=1일 때, 수평면, 창문 통과 후)
+        direct_ppfd = t["dni"] * math.sin(math.radians(el)) * K_PPFD * transmittance_direct
+        diffuse_ppfd = t["dhi"] * K_PPFD * transmittance_diffuse  # μmol/m^2/s (vwin=1일 때, 창문 통과 후)
         steps.append((sun_direction(az, el, x_axis_azimuth_deg), open_sources, direct_ppfd, diffuse_ppfd))
-    # μmol/m^2 (vwin=1일 때, 유리 통과 후)
-    diffuse_energy_per_vwin = float((solar_df["dhi"] * K_PPFD * DT_SEC).sum()) * transmittance
+    # μmol/m^2 (vwin=1일 때, 창문 통과 후)
+    diffuse_energy_per_vwin = float((solar_df["dhi"] * K_PPFD * DT_SEC).sum()) * transmittance_diffuse
 
     series = None
     if series_cells is not None:

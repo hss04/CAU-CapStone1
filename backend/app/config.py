@@ -32,7 +32,7 @@ class AlgorithmSettings(BaseSettings):
     direction_callable: str = ''
     recommendation_callable: str = ''
     algorithm_dir: str = ''
-    dli_cache_version: str = '3206220-v5'
+    dli_cache_version: str = 'e677d41-split-light'
     algorithm_persistent: bool = True
     algorithm_timeout_seconds: float = Field(default=900, ge=0.05, le=3600)
     algorithm_num_threads: int = Field(default=1, ge=1, le=32)

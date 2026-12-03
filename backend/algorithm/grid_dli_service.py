@@ -52,7 +52,8 @@ try:  # 패키지/평면 import 둘 다 지원 - __init__.py 참고
     from .b_solar import TIME_BASIS_PRECEDING_HOUR_MEAN, compute_solar_times
     from .c_sky import generate_mock_scan, resolve_unscanned
     from .d_light import (
-        WINDOW_TRANSMITTANCE,
+        WINDOW_TRANSMITTANCE_DIFFUSE,
+        WINDOW_TRANSMITTANCE_DIRECT,
         WindowSource,
         average_light_results,
         build_vwindow_cache,
@@ -72,7 +73,8 @@ except ImportError:
     from b_solar import TIME_BASIS_PRECEDING_HOUR_MEAN, compute_solar_times
     from c_sky import generate_mock_scan, resolve_unscanned
     from d_light import (
-        WINDOW_TRANSMITTANCE,
+        WINDOW_TRANSMITTANCE_DIFFUSE,
+        WINDOW_TRANSMITTANCE_DIRECT,
         WindowSource,
         average_light_results,
         build_vwindow_cache,
@@ -128,17 +130,32 @@ def _parse_dni_dhi(dni_dhi_payload: list[dict] | None) -> pd.DataFrame | None:
     )
 
 
-def _parse_transmittance(payload: dict) -> float:
-    """payload의 "window_transmittance"(창문 투과율 τ, 0 초과 1 이하). 없으면 실측 보정 기본값(d_light 참고)."""
-    value = payload.get("window_transmittance")
+def _tau_value(payload: dict, key: str) -> float | None:
+    value = payload.get(key)
     if value is None:
-        return WINDOW_TRANSMITTANCE
+        return None
     if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise ValueError("window_transmittance must be a number")
+        raise ValueError(f"{key} must be a number")
     tau = float(value)
     if not math.isfinite(tau) or not 0.0 < tau <= 1.0:
-        raise ValueError("window_transmittance must be in (0, 1]")
+        raise ValueError(f"{key} must be in (0, 1]")
     return tau
+
+
+def _parse_transmittance(payload: dict) -> tuple[float, float]:
+    """창문 보정 계수 (직사광, 산란광). 각각 0 초과 1 이하.
+
+    "window_transmittance"는 둘 다에 같은 값, "window_transmittance_direct"/"window_transmittance_diffuse"는
+    각각을 바꾼다(각각 키가 우선). 없으면 실측 보정 기본값(d_light 참고).
+    """
+    both = _tau_value(payload, "window_transmittance")
+    direct = _tau_value(payload, "window_transmittance_direct")
+    diffuse = _tau_value(payload, "window_transmittance_diffuse")
+    if direct is None:
+        direct = both if both is not None else WINDOW_TRANSMITTANCE_DIRECT
+    if diffuse is None:
+        diffuse = both if both is not None else WINDOW_TRANSMITTANCE_DIFFUSE
+    return direct, diffuse
 
 
 def compute_grid_dli(payload: dict) -> dict:
@@ -154,7 +171,7 @@ def compute_grid_dli(payload: dict) -> dict:
     vwindow_cache = build_vwindow_cache(grid, window, room.x_axis_azimuth_deg)
     dni_dhi = _parse_dni_dhi(payload.get("dni_dhi"))
     time_basis = payload.get("time_basis") or TIME_BASIS_PRECEDING_HOUR_MEAN
-    transmittance = _parse_transmittance(payload)
+    tau_direct, tau_diffuse = _parse_transmittance(payload)
 
     dates = payload["dates"] if "dates" in payload else [payload["date"]]
     results = []
@@ -173,7 +190,8 @@ def compute_grid_dli(payload: dict) -> dict:
                 vwindow_cache=vwindow_cache,
                 rows=rows,
                 cols=cols,
-                transmittance=transmittance,
+                transmittance_direct=tau_direct,
+                transmittance_diffuse=tau_diffuse,
             )
         )
 
@@ -231,7 +249,8 @@ def compute_room_dli(payload: dict) -> dict:
       timeseries: (선택) true면 10분 구간별 PPFD도 같이 반환
       cells: (선택, timeseries일 때) [[row, col], ...] 이 칸들만 시점별 값을 만듦. 없으면 방 안 전체.
              DLI(하루 합계)는 cells와 상관없이 항상 방 안 전체를 계산함(백엔드가 전체 칸을 검사하므로).
-      window_transmittance: (선택) 창문 투과율 τ (0 초과 1 이하). 없으면 실측 보정 기본값 0.4.
+      window_transmittance: (선택) 창문 보정 계수, 직사·산란 둘 다 (0 초과 1 이하)
+      window_transmittance_direct / window_transmittance_diffuse: (선택) 각각 (우선). 없으면 기본값 직사 0.63, 산란 0.75
     출력:
       {date, direct_dli, diffuse_dli, total_dli: [row_z][col_x] (방 밖 None, 소수 2자리), warnings: [...]}
       (백엔드는 direct/diffuse만 검사하고 total은 다시 계산함)
@@ -240,7 +259,7 @@ def compute_room_dli(payload: dict) -> dict:
        interval_minutes: 10, ppfd_unit: "umol/m2/s",
        cells 없음 -> direct_ppfd: [t][row][col], diffuse_ppfd: [t][row][col]  (소수 1자리, 방 밖 칸 None)
        cells 있음 -> cell_series: [{row, col, direct_ppfd: [t], diffuse_ppfd: [t]}]  (지정 칸만, 크기 작게)}
-      direct_ppfd = τ x DNI x sin(고도) x K_PPFD x fdirect,  diffuse_ppfd = τ x DHI x K_PPFD x Vwindow
+      direct_ppfd = τd x DNI x sin(고도) x K_PPFD x fdirect,  diffuse_ppfd = τs x DHI x K_PPFD x Vwindow
       Σ(ppfd x 600초) / 1e6 = 그 칸의 DLI
     """
     room_payload = payload["room"]
@@ -285,19 +304,21 @@ def compute_room_dli(payload: dict) -> dict:
     )
     if payload.get("dni_dhi") is None:
         warnings.append("CLEAR_SKY_MODEL: no irradiance given, used pvlib clear-sky DNI/DHI")
-    transmittance = _parse_transmittance(payload)
+    tau_direct, tau_diffuse = _parse_transmittance(payload)
 
     series = None
     if payload.get("timeseries"):
         series_cells = _parse_series_cells(payload.get("cells"), cells, warnings)
         direct_dli, diffuse_dli, series = compute_light_multi_with_series(
-            cells, room.x_axis_azimuth_deg, sources, walls, solar_df, series_cells, transmittance
+            cells, room.x_axis_azimuth_deg, sources, walls, solar_df, series_cells,
+            transmittance_direct=tau_direct, transmittance_diffuse=tau_diffuse,
         )
     else:
         if payload.get("cells"):
             warnings.append("cells ignored: set timeseries=true to get per-interval PPFD")
         direct_dli, diffuse_dli = compute_light_multi(
-            cells, room.x_axis_azimuth_deg, sources, walls, solar_df, transmittance
+            cells, room.x_axis_azimuth_deg, sources, walls, solar_df,
+            transmittance_direct=tau_direct, transmittance_diffuse=tau_diffuse,
         )
     total_dli = [
         [None if d is None else round(d + f, 2) for d, f in zip(d_row, f_row)]
